@@ -30,6 +30,8 @@ Repositoryの `Settings > Secrets and variables > Actions` に以下を登録し
 
 投稿先は既定で #通知_情報収集（C0CC44W9T7X）。環境変数 `SLACK_CHANNEL_ID` で変えられます。未設定ならSlack送信だけスキップされます。
 
+同じリポジトリは一度通知したら再通知しません。通知済みは `docs/data.json` の `notified` に記録され、ランキング圏外に出ると記録から外れます（再登場時は再通知）。送信に失敗した分は記録されず、次回また通知されます。
+
 ## 監視条件の変更
 
 `radar.config.json` を編集します。

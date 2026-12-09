@@ -184,7 +184,7 @@ function makeAlerts(ranked, previous) {
 async function notifySlack(ranked, alerts) {
   const slackToken = process.env.SLACK_BOT_TOKEN;
   const channel = process.env.SLACK_CHANNEL_ID || 'C0CC44W9T7X';
-  if (!slackToken || !alerts.length) return;
+  if (!slackToken || !alerts.length) return false;
   const alertNames = new Set(alerts.map((a) => a.fullName));
   const lines = ranked.filter((r) => alertNames.has(r.fullName)).slice(0, 8).map((r) => {
     const growth = r.stars7d == null ? '7d n/a' : `+${r.stars7d.toLocaleString()}★ / 7d`;
@@ -200,6 +200,7 @@ async function notifySlack(ranked, alerts) {
   });
   const out = await response.json().catch(() => ({}));
   if (!out.ok) throw new Error(`Slack post failed: ${response.status} ${out.error ?? ''}`);
+  return true;
 }
 
 function demoData() {
@@ -306,6 +307,25 @@ async function main() {
 
   const ranked = rankRepos(enriched, previous);
   const alerts = makeAlerts(ranked, previous);
+
+  // 一度通知したリポジトリは再通知しない。ランキング圏外に出たものは記録から外す（再登場時は再通知）
+  const rankedNames = new Set(ranked.map((r) => r.fullName));
+  const notified = Object.fromEntries(
+    Object.entries(previous?.notified || {}).filter(([name]) => rankedNames.has(name))
+  );
+  const fresh = alerts.filter((a) => !notified[a.fullName]);
+  let sent = false;
+  try {
+    sent = await notifySlack(ranked, fresh);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+  if (sent) {
+    const at = new Date().toISOString();
+    for (const a of fresh) notified[a.fullName] = { at, reasons: a.reasons };
+  }
+
   const payload = {
     generatedAt: new Date().toISOString(),
     apiVersion: API_VERSION,
@@ -317,12 +337,12 @@ async function main() {
       authenticated: Boolean(token)
     },
     alerts,
+    notified,
     repos: ranked
   };
 
   await fs.writeFile(dataPath, JSON.stringify(payload, null, 2) + '\n');
-  await notifySlack(ranked, alerts);
-  console.log(`Wrote ${ranked.length} repositories, ${alerts.length} alerts`);
+  console.log(`Wrote ${ranked.length} repositories, ${alerts.length} alerts (${fresh.length} new, notified=${sent})`);
 }
 
 main().catch((error) => {
